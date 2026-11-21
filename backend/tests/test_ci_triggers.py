@@ -122,7 +122,8 @@ def test_ci_npm_audit_fails_on_moderate_advisories():
 
 
 def test_ci_scans_the_built_container_image():
-    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["security-scan"]["steps"]
+    job = _load(WORKFLOWS / "ci.yml")["jobs"]["security-scan"]
+    steps = job["steps"]
     builds = [
         tag.group(1)
         for step in steps
@@ -131,11 +132,13 @@ def test_ci_scans_the_built_container_image():
     assert builds, "security-scan must build the shipped Dockerfile (#989)"
     scans = [step for step in steps if step.get("uses", "").startswith("anchore/scan-action@")]
     assert scans, "security-scan must scan the built image (#989)"
+    assert "continue-on-error" not in job, "a scan failure must fail security-scan (#989)"
     for scan in scans:
         options = scan["with"]
         assert options["image"] in builds, f"scan targets {options['image']!r}, not the built image"
-        assert str(options.get("fail-build", True)).lower() == "true", "image scan must fail the build"
-        assert options.get("severity-cutoff", "medium") in {"negligible", "low", "medium"}, (
+        assert "continue-on-error" not in scan, "a scan failure must fail security-scan (#989)"
+        assert str(options.get("fail-build")).lower() == "true", "image scan must fail the build"
+        assert options.get("severity-cutoff") in {"negligible", "low", "medium"}, (
             "image scan must fail on medium or worse findings (#989)"
         )
 
