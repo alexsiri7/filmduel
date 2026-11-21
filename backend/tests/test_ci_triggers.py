@@ -121,6 +121,13 @@ def test_ci_npm_audit_fails_on_moderate_advisories():
         )
 
 
+def _image_scans() -> list[dict]:
+    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["security-scan"]["steps"]
+    scans = [step for step in steps if step.get("uses", "").startswith("anchore/scan-action@")]
+    assert scans, "security-scan must scan the built image (#989)"
+    return scans
+
+
 def test_ci_scans_the_built_container_image():
     job = _load(WORKFLOWS / "ci.yml")["jobs"]["security-scan"]
     steps = job["steps"]
@@ -130,10 +137,8 @@ def test_ci_scans_the_built_container_image():
         if (tag := re.search(r"docker build -t (\S+) \.$", step.get("run", "").strip()))
     ]
     assert builds, "security-scan must build the shipped Dockerfile (#989)"
-    scans = [step for step in steps if step.get("uses", "").startswith("anchore/scan-action@")]
-    assert scans, "security-scan must scan the built image (#989)"
     assert "continue-on-error" not in job, "a scan failure must fail security-scan (#989)"
-    for scan in scans:
+    for scan in _image_scans():
         options = scan["with"]
         assert options["image"] in builds, f"scan targets {options['image']!r}, not the built image"
         assert "continue-on-error" not in scan, "a scan failure must fail security-scan (#989)"
@@ -144,10 +149,7 @@ def test_ci_scans_the_built_container_image():
 
 
 def test_image_scan_ignores_are_package_scoped():
-    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["security-scan"]["steps"]
-    scans = [step for step in steps if step.get("uses", "").startswith("anchore/scan-action@")]
-    assert scans, "security-scan must scan the built image (#989)"
-    for scan in scans:
+    for scan in _image_scans():
         policy = _load(WORKFLOWS.parents[1] / scan["with"]["config"])
         assert not policy.get("exclude"), (
             "image scan must not exclude paths from the vulnerability scan (#989)"
