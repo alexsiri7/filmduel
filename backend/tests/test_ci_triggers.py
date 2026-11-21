@@ -91,7 +91,10 @@ def test_ci_accepts_manual_dispatch():
 def test_ci_audits_dependencies_on_a_schedule():
     ci = _load(WORKFLOWS / "ci.yml")
     assert _triggers(ci).get("schedule"), "CI must re-run the dependency audit between merges (#987)"
-    assert "if" not in ci["jobs"]["security-scan"]
+    security_scan = ci["jobs"]["security-scan"]
+    assert "if" not in security_scan
+    for step in security_scan["steps"]:
+        assert "if" not in step, f"security-scan step {step.get('name', step)!r} could skip a scheduled run"
 
 
 def test_ci_completion_consumers_deploy_only_pushes():
