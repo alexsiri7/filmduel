@@ -93,6 +93,21 @@ jobs:
         # Full tree, devDependencies included: vite and tailwind build the shipped bundle.
         run: npm audit --audit-level=moderate
 
+      # Railway builds the deployed image remotely, so build the same Dockerfile here to
+      # scan what ships: base-image OS packages and the installed runtime included.
+      - name: Build container image
+        run: docker build -t filmduel:ci .
+
+      - name: Scan container image
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439  # v7.4.2
+        with:
+          image: filmduel:ci
+          # Fail on fixable medium-or-worse findings, matching npm audit's moderate cutoff;
+          # an advisory with no fix yet has no bump to resolve it.
+          severity-cutoff: medium
+          only-fixed: true
+          output-format: table
+
   unsafe-change-tests:
     # The unsafe-change check itself runs from the base branch
     # (pull_request_target), so a PR changing it is only tested here.

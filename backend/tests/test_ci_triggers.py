@@ -2,9 +2,9 @@
 
 The daily build-drift check re-runs main CI with `gh workflow run ci.yml --ref main`,
 so CI must accept manual dispatch; CI also runs on a weekly schedule to re-audit
-dependencies (#987), build toolchain included (#988). A dispatched, scheduled or
-re-run CI must never deploy: every workflow reacting to CI completion may only
-deploy pushes.
+dependencies (#987), build toolchain included (#988), and the built container image
+(#989). A dispatched, scheduled or re-run CI must never deploy: every workflow
+reacting to CI completion may only deploy pushes.
 """
 
 import re
@@ -118,6 +118,25 @@ def test_ci_npm_audit_fails_on_moderate_advisories():
         level = re.search(r"--audit-level[= ](\w+)", command)
         assert level and level.group(1) in {"low", "moderate"}, (
             f"{command!r} must fail on moderate or worse advisories (#988)"
+        )
+
+
+def test_ci_scans_the_built_container_image():
+    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["security-scan"]["steps"]
+    builds = [
+        tag.group(1)
+        for step in steps
+        if (tag := re.search(r"docker build -t (\S+) \.$", step.get("run", "").strip()))
+    ]
+    assert builds, "security-scan must build the shipped Dockerfile (#989)"
+    scans = [step for step in steps if step.get("uses", "").startswith("anchore/scan-action@")]
+    assert scans, "security-scan must scan the built image (#989)"
+    for scan in scans:
+        options = scan["with"]
+        assert options["image"] in builds, f"scan targets {options['image']!r}, not the built image"
+        assert str(options.get("fail-build", True)).lower() == "true", "image scan must fail the build"
+        assert options.get("severity-cutoff", "medium") in {"negligible", "low", "medium"}, (
+            "image scan must fail on medium or worse findings (#989)"
         )
 
 
