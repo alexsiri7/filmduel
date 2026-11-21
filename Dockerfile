@@ -13,6 +13,9 @@ RUN npm run build && test -f dist/index.html
 # Python major.minor must match python-version in .github/workflows/ci.yml and --python-version in backend/requirements*.txt (guarded by backend/tests/test_runtime_versions.py).
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
 WORKDIR /app
+# The backend scopes CSP connect-src to this DSN's host, so it must see the value baked into the bundle (#992).
+ARG VITE_SENTRY_DSN=
+ENV VITE_SENTRY_DSN=${VITE_SENTRY_DSN}
 
 # Debian security fixes land before the upstream image is rebuilt with them; CI's image scan fails on them.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*

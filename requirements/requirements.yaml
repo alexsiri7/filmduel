@@ -711,7 +711,7 @@ requirements:
 
   - id: FD-045
     title: Security response headers
-    statement: "When any response is served, the system shall attach X-Content-Type-Options: nosniff, X-Frame-Options: DENY, Referrer-Policy, Permissions-Policy, a restrictive CSP (self-only scripts/styles; images from self, image.tmdb.org and data:; connect to self and Sentry; frame-ancestors 'none'), and HSTS whenever secure cookies are in effect."
+    statement: "When any response is served, the system shall attach X-Content-Type-Options: nosniff, X-Frame-Options: DENY, Referrer-Policy, Permissions-Policy, a restrictive CSP (self-only scripts/styles; images from self, image.tmdb.org and data:; connect to self and, when VITE_SENTRY_DSN is set, that DSN's ingest host; frame-ancestors 'none'), and HSTS whenever secure cookies are in effect."
     category: non-functional
     priority: must
     status: active
@@ -720,6 +720,7 @@ requirements:
       - "All listed headers are present on both API and SPA responses"
       - "HSTS is keyed to settings.cookie_secure, not merely to an https BASE_URL"
       - "Fonts are self-hosted; the CSP contains no Google Fonts origins"
+      - "connect-src names only the VITE_SENTRY_DSN host, never a *.sentry.io wildcard"
 
   - id: FD-046
     title: Per-user rate limiting

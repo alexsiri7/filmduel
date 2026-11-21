@@ -2,6 +2,7 @@
 
 import ipaddress
 import os
+import re
 import ssl
 import uuid
 from functools import lru_cache
@@ -12,6 +13,9 @@ from urllib.parse import urlparse
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, EnvSettingsSource
 from pydantic_settings.exceptions import SettingsError
+from sentry_sdk.utils import Dsn
+
+_PLAIN_HOSTNAME = re.compile(r"[A-Za-z0-9.-]+")
 
 
 class _TolerantEnvSource(EnvSettingsSource):
@@ -404,6 +408,9 @@ class Settings(BaseSettings):
 
     # Sentry
     SENTRY_DSN: str = ""
+    # The frontend's build-time DSN; the Dockerfile also sets it at runtime so the
+    # CSP's connect-src can name its ingest host instead of all of *.sentry.io (#992).
+    VITE_SENTRY_DSN: str = ""
 
     # Rate-limit counter storage (slowapi). Empty = per-process in-memory (counters
     # reset on restart and are not shared across replicas). Set to a redis:// URI
@@ -488,6 +495,21 @@ class Settings(BaseSettings):
         to BASE_URL inference so existing deployments are unaffected.
         """
         return self.SECURE_COOKIES if self.SECURE_COOKIES is not None else self.is_https
+
+    @property
+    def frontend_sentry_origin(self) -> str:
+        """Origin the browser's Sentry SDK posts to, or "" when frontend Sentry is off.
+
+        The result is spliced into the CSP header, so anything that is not a
+        well-formed DSN with a plain hostname yields "" rather than a source.
+        """
+        try:
+            dsn = Dsn(self.VITE_SENTRY_DSN)
+        except ValueError:  # BadDsn, or urlsplit rejecting the netloc/port
+            return ""
+        if not _PLAIN_HOSTNAME.fullmatch(dsn.host):
+            return ""
+        return f"{dsn.scheme}://{dsn.netloc}"
 
 
 @lru_cache

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -122,6 +124,54 @@ class TestHSTS:
         )
         r = client.get("/health")
         assert "strict-transport-security" not in r.headers
+
+
+class TestConnectSrc:
+    def _csp(self, monkeypatch, **overrides) -> str:
+        monkeypatch.setattr(backend.main, "settings", _make_settings(**overrides))
+        return client.get("/health").headers["content-security-policy"]
+
+    def test_names_only_the_frontend_dsn_ingest_host(self, monkeypatch):
+        csp = self._csp(
+            monkeypatch, VITE_SENTRY_DSN="https://pubkey@o123.ingest.us.sentry.io/456"
+        )
+        assert "connect-src 'self' https://o123.ingest.us.sentry.io;" in csp
+        assert "*.sentry.io" not in csp
+        assert "pubkey" not in csp
+
+    def test_backend_dsn_does_not_open_connect_src(self, monkeypatch):
+        csp = self._csp(
+            monkeypatch,
+            VITE_SENTRY_DSN="",
+            SENTRY_DSN="https://pubkey@o123.ingest.us.sentry.io/456",
+        )
+        assert "connect-src 'self';" in csp
+
+    def test_keeps_self_hosted_port(self, monkeypatch):
+        csp = self._csp(monkeypatch, VITE_SENTRY_DSN="https://k@sentry.example.com:9000/1")
+        assert "connect-src 'self' https://sentry.example.com:9000;" in csp
+
+    @pytest.mark.parametrize(
+        "dsn",
+        [
+            "https://host.example/1",  # no public key
+            "https://key@host.example",  # no project id
+            "https://key@host.example/abc",  # non-numeric project id
+            "ftp://key@host.example/1",
+            "https://key@host.example;frame-ancestors 'self'/1",  # directive injection
+            "https://key@[notv6]/1",  # urlsplit raises
+            "https://key@host.example:notaport/1",
+        ],
+    )
+    def test_malformed_dsn_adds_no_source(self, monkeypatch, dsn):
+        csp = self._csp(monkeypatch, VITE_SENTRY_DSN=dsn)
+        assert "connect-src 'self';" in csp
+        assert csp.count("frame-ancestors") == 1
+
+    def test_runtime_image_carries_the_frontend_dsn(self):
+        dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text()
+        runtime_stage = dockerfile.split("\nFROM ")[2]
+        assert "ENV VITE_SENTRY_DSN=${VITE_SENTRY_DSN}" in runtime_stage
 
 
 class TestCacheControl:
