@@ -263,12 +263,13 @@ async def add_security_headers(request: Request, call_next):
             "max-age=31536000; includeSubDomains; preload"
         )
     route_csp = response.headers.get("Content-Security-Policy")
+    connect_src = " ".join(filter(None, ["'self'", settings.frontend_sentry_origin]))
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "img-src 'self' https://image.tmdb.org data:; "
         "script-src 'self'; "
         "style-src 'self'; "
-        "connect-src 'self' https://*.sentry.io; "
+        f"connect-src {connect_src}; "
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
         "form-action 'self'; "

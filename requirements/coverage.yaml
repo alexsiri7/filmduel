@@ -283,7 +283,7 @@ coverage:
   status: partial
   code_paths: ['backend/main.py:330-360']
   test_paths: [backend/tests/test_security_headers.py, frontend/src/__tests__/font-cdn-guard.test.js]
-  notes: nosniff, X-Frame-Options, Referrer-Policy, CSP source lists and SPA-response headers untested.
+  notes: nosniff, X-Frame-Options, Referrer-Policy, CSP source lists other than connect-src, and SPA-response headers untested.
 - id: FD-046
   status: partial
   code_paths: ['backend/rate_limit.py:32-108', 'entrypoint.sh:43-68']

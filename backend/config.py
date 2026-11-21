@@ -404,6 +404,9 @@ class Settings(BaseSettings):
 
     # Sentry
     SENTRY_DSN: str = ""
+    # The frontend's build-time DSN; the Dockerfile also sets it at runtime so the
+    # CSP's connect-src can name its ingest host instead of all of *.sentry.io (#992).
+    VITE_SENTRY_DSN: str = ""
 
     # Rate-limit counter storage (slowapi). Empty = per-process in-memory (counters
     # reset on restart and are not shared across replicas). Set to a redis:// URI
@@ -488,6 +491,15 @@ class Settings(BaseSettings):
         to BASE_URL inference so existing deployments are unaffected.
         """
         return self.SECURE_COOKIES if self.SECURE_COOKIES is not None else self.is_https
+
+    @property
+    def frontend_sentry_origin(self) -> str:
+        """Origin the browser's Sentry SDK posts to, or "" when frontend Sentry is off."""
+        parsed = urlparse(self.VITE_SENTRY_DSN.strip())
+        host = parsed.netloc.rpartition("@")[2]
+        if parsed.scheme not in ("http", "https") or not host:
+            return ""
+        return f"{parsed.scheme}://{host}"
 
 
 @lru_cache
