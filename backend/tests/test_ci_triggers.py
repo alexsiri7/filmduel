@@ -7,6 +7,7 @@ re-run CI must never deploy: every workflow reacting to CI completion may only
 deploy pushes.
 """
 
+import re
 from pathlib import Path
 
 import yaml
@@ -98,13 +99,25 @@ def test_ci_audits_dependencies_on_a_schedule():
         assert "if" not in step, f"security-scan step {step.get('name', step)!r} could skip a scheduled run"
 
 
-def test_ci_npm_audit_covers_build_time_dependencies():
+def _npm_audits() -> list[str]:
     steps = _load(WORKFLOWS / "ci.yml")["jobs"]["security-scan"]["steps"]
     audits = [step["run"] for step in steps if "npm audit" in step.get("run", "")]
     assert audits, "security-scan must run npm audit"
-    for command in audits:
+    return audits
+
+
+def test_ci_npm_audit_covers_build_time_dependencies():
+    for command in _npm_audits():
         assert "--omit" not in command and "--production" not in command, (
             f"{command!r} skips the build toolchain that produces the shipped bundle (#988)"
+        )
+
+
+def test_ci_npm_audit_fails_on_moderate_advisories():
+    for command in _npm_audits():
+        level = re.search(r"--audit-level[= ](\w+)", command)
+        assert level and level.group(1) in {"low", "moderate"}, (
+            f"{command!r} must fail on moderate or worse advisories (#988)"
         )
 
 
