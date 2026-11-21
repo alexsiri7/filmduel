@@ -151,6 +151,23 @@ class TestConnectSrc:
         csp = self._csp(monkeypatch, VITE_SENTRY_DSN="https://k@sentry.example.com:9000/1")
         assert "connect-src 'self' https://sentry.example.com:9000;" in csp
 
+    @pytest.mark.parametrize(
+        "dsn",
+        [
+            "https://host.example/1",  # no public key
+            "https://key@host.example",  # no project id
+            "https://key@host.example/abc",  # non-numeric project id
+            "ftp://key@host.example/1",
+            "https://key@host.example;frame-ancestors 'self'/1",  # directive injection
+            "https://key@[notv6]/1",  # urlsplit raises
+            "https://key@host.example:notaport/1",
+        ],
+    )
+    def test_malformed_dsn_adds_no_source(self, monkeypatch, dsn):
+        csp = self._csp(monkeypatch, VITE_SENTRY_DSN=dsn)
+        assert "connect-src 'self';" in csp
+        assert csp.count("frame-ancestors") == 1
+
     def test_runtime_image_carries_the_frontend_dsn(self):
         dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text()
         runtime_stage = dockerfile.split("\nFROM ")[2]

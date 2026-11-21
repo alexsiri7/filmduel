@@ -2,6 +2,7 @@
 
 import ipaddress
 import os
+import re
 import ssl
 import uuid
 from functools import lru_cache
@@ -12,6 +13,9 @@ from urllib.parse import urlparse
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, EnvSettingsSource
 from pydantic_settings.exceptions import SettingsError
+from sentry_sdk.utils import Dsn
+
+_PLAIN_HOSTNAME = re.compile(r"[A-Za-z0-9.-]+")
 
 
 class _TolerantEnvSource(EnvSettingsSource):
@@ -494,12 +498,18 @@ class Settings(BaseSettings):
 
     @property
     def frontend_sentry_origin(self) -> str:
-        """Origin the browser's Sentry SDK posts to, or "" when frontend Sentry is off."""
-        parsed = urlparse(self.VITE_SENTRY_DSN.strip())
-        host = parsed.netloc.rpartition("@")[2]
-        if parsed.scheme not in ("http", "https") or not host:
+        """Origin the browser's Sentry SDK posts to, or "" when frontend Sentry is off.
+
+        The result is spliced into the CSP header, so anything that is not a
+        well-formed DSN with a plain hostname yields "" rather than a source.
+        """
+        try:
+            dsn = Dsn(self.VITE_SENTRY_DSN)
+        except ValueError:  # BadDsn, or urlsplit rejecting the netloc/port
             return ""
-        return f"{parsed.scheme}://{host}"
+        if not _PLAIN_HOSTNAME.fullmatch(dsn.host):
+            return ""
+        return f"{dsn.scheme}://{dsn.netloc}"
 
 
 @lru_cache
