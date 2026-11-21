@@ -2,22 +2,18 @@
 
 from __future__ import annotations
 
-import asyncio
-import logging
 import os
 import re
-import socket
 from pathlib import Path
 
 # Must set SECRET_KEY before importing backend.main — pydantic Settings validates it at import time.
 os.environ.setdefault("SECRET_KEY", "test-secret-key-for-unit-tests!!")
 
-import httpx  # noqa: E402
 import pytest  # noqa: E402
-import uvicorn  # noqa: E402
 
 from backend.config import get_settings  # noqa: E402
 from backend.main import app  # noqa: E402
+from backend.tests.uvicorn_harness import access_log_lines  # noqa: E402
 
 _ENTRYPOINT_UVICORN = re.search(
     r"^uvicorn backend\.main:app .*?&$",
@@ -26,58 +22,20 @@ _ENTRYPOINT_UVICORN = re.search(
 ).group()
 
 
-class _Capture(logging.Handler):
-    def __init__(self) -> None:
-        super().__init__()
-        self.messages: list[str] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.messages.append(record.getMessage())
-
-
 async def _access_log_lines(
     http: str, requests: list[tuple[str, dict[str, str]]], **config: object
 ) -> list[str]:
     # The real app behind real uvicorn, configured as entrypoint.sh runs it on Railway,
-    # so the middleware's outermost position is exercised. The requests run concurrently.
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    host, port = sock.getsockname()
-    server = uvicorn.Server(
-        uvicorn.Config(
-            app,
-            http=http,
-            lifespan="off",
-            proxy_headers="--proxy-headers" in _ENTRYPOINT_UVICORN,
-            forwarded_allow_ips="*",
-            reset_contextvars="--reset-contextvars" in _ENTRYPOINT_UVICORN,
-            **config,
-        )
+    # so the middleware's outermost position is exercised.
+    return await access_log_lines(
+        app,
+        requests,
+        http=http,
+        proxy_headers="--proxy-headers" in _ENTRYPOINT_UVICORN,
+        forwarded_allow_ips="*",
+        reset_contextvars="--reset-contextvars" in _ENTRYPOINT_UVICORN,
+        **config,
     )
-    serving = asyncio.create_task(server.serve(sockets=[sock]))
-    capture = _Capture()
-
-    async def _wait_started():
-        while not server.started:
-            if serving.done():
-                serving.result()  # re-raise the startup failure
-                raise AssertionError("uvicorn exited before starting")
-            await asyncio.sleep(0.01)
-
-    try:
-        await asyncio.wait_for(_wait_started(), timeout=5)
-        logging.getLogger("uvicorn.access").addHandler(capture)
-        async with httpx.AsyncClient(base_url=f"http://{host}:{port}") as client:
-            await asyncio.gather(
-                *(client.get(path, headers=headers) for path, headers in requests)
-            )
-    finally:
-        logging.getLogger("uvicorn.access").removeHandler(capture)
-        server.should_exit = True
-        await serving
-        sock.close()
-    assert len(capture.messages) == len(requests)
-    return capture.messages
 
 
 async def _health_log_line(http: str, headers: dict[str, str], **config: object) -> str:
