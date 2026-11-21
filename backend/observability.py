@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
+from contextvars import ContextVar
 
 from sentry_sdk.consts import SPANDATA
 
@@ -48,6 +50,30 @@ class _AccessLogQueryFilter(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(_AccessLogQueryFilter())
+
+
+# X-Real-IP as Railway's edge vouches for it, set per request by
+# AccessLogClientMiddleware; None when missing or invalid.
+access_log_client: ContextVar[str | None] = ContextVar("access_log_client", default=None)
+
+
+class _AccessLogClientFilter(logging.Filter):
+    """On Railway, replace the client address in uvicorn access log lines.
+
+    There uvicorn's client is the leftmost, caller-controlled X-Forwarded-For
+    entry; ``access_log_client`` or ``unknown`` replaces it (#990). ``unknown``
+    also covers responses uvicorn sends without running the app, such as the
+    503 for ``--limit-concurrency``.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if os.environ.get("RAILWAY_ENVIRONMENT") and isinstance(args, tuple) and len(args) == 5:
+            record.args = (access_log_client.get() or "unknown", *args[1:])
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_AccessLogClientFilter())
 
 
 class _RedactingFormatter(logging.Formatter):

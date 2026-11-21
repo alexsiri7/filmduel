@@ -46,7 +46,9 @@ echo "Python imports: OK"
 # client-controlled X-Forwarded-For entry, so request.client must not drive
 # security decisions there; rate limiting keys on Railway's edge-set X-Real-IP
 # instead, and requests without a valid one share a single bucket
-# (see backend/rate_limit.py).
+# (see backend/rate_limit.py). Access log lines on Railway likewise name
+# X-Real-IP (or 'unknown'), not request.client
+# (see backend/middleware/access_log_client.py).
 # On other deployments the operator should set FORWARDED_ALLOW_IPS explicitly.
 if [ -z "$FORWARDED_ALLOW_IPS" ]; then
     if [ -n "$RAILWAY_ENVIRONMENT" ]; then
@@ -65,7 +67,8 @@ uvicorn backend.main:app \
   --proxy-headers \
   --forwarded-allow-ips="$FORWARDED_ALLOW_IPS" \
   --limit-concurrency 100 \
-  --timeout-keep-alive 5 &
+  --timeout-keep-alive 5 \
+  --reset-contextvars &
 UVICORN_PID=$!
 
 trap 'kill "$UVICORN_PID" 2>/dev/null; wait "$UVICORN_PID" 2>/dev/null || true' TERM INT

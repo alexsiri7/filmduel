@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from limits import parse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+from starlette.datastructures import Headers
 from starlette.requests import Request
 
 from backend.config import Settings, get_settings
@@ -22,6 +23,17 @@ logger = logging.getLogger(__name__)
 
 _UNKNOWN_CLIENT = "unknown"
 HEALTH_PATH = "/health"
+
+
+def railway_real_ip(headers: Headers) -> str | None:
+    """The client address Railway's edge vouches for; None when X-Real-IP is missing or invalid.
+
+    Only meaningful on Railway: elsewhere X-Real-IP is client-controlled.
+    """
+    try:
+        return str(ipaddress.ip_address(headers.get("x-real-ip", "").strip()))
+    except ValueError:
+        return None
 
 
 def _client_ip(request: Request) -> str:
@@ -36,17 +48,16 @@ def _client_ip(request: Request) -> str:
     """
     if not os.environ.get("RAILWAY_ENVIRONMENT"):
         return get_remote_address(request)
-    real_ip = request.headers.get("x-real-ip", "").strip()
-    try:
-        return str(ipaddress.ip_address(real_ip))
-    except ValueError:
-        # The readiness probe in entrypoint.sh calls /health directly, bypassing the edge.
-        if request.url.path != HEALTH_PATH:
-            logger.warning(
-                "Missing or invalid X-Real-IP on Railway; rate limiting this request "
-                "in the shared unknown-client bucket"
-            )
-        return _UNKNOWN_CLIENT
+    real_ip = railway_real_ip(request.headers)
+    if real_ip is not None:
+        return real_ip
+    # The readiness probe in entrypoint.sh calls /health directly, bypassing the edge.
+    if request.url.path != HEALTH_PATH:
+        logger.warning(
+            "Missing or invalid X-Real-IP on Railway; rate limiting this request "
+            "in the shared unknown-client bucket"
+        )
+    return _UNKNOWN_CLIENT
 
 
 def _rate_limit_key(request: Request) -> str:
