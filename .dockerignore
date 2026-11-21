@@ -12,32 +12,32 @@
 .gitignore
 
 # Python artifacts
-__pycache__/
-*.pyc
-*.pyo
-.venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/.venv/
 
 # Node artifacts
-node_modules/
+**/node_modules/
 frontend/dist/
-.vite/
+**/.vite/
 
 # Local databases
-*.db
-*.sqlite
+**/*.db
+**/*.sqlite
 
 # Tests (not needed at runtime)
-tests/
-backend/tests/
+**/tests/
 
 # Dev tooling & docs
+# Root-only: backend/scripts/ ships in the image (python -m backend.scripts.reencrypt_tokens).
 scripts/
 .github/
 docs/
-*.md
+**/*.md
 !README.md
 
 # Credential / beads files
-.dolt/
-.beads/
-.beads-credential-key
+**/.dolt/
+**/.beads/
+**/.beads-credential-key
