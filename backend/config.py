@@ -166,6 +166,15 @@ def detected_proxy_platform() -> str | None:
     return next((v for v in _PROXY_PLATFORM_ENV_VARS if os.environ.get(v)), None)
 
 
+def api_docs_enabled(base_url: str) -> bool:
+    """Interactive API docs are served only on localhost, never on a detected hosted platform.
+
+    The platform check matters because BASE_URL defaults to localhost, so a hosted
+    deploy that forgets to set it would otherwise publish the schema (CFG-002, #986).
+    """
+    return base_url.startswith("http://localhost") and detected_proxy_platform() is None
+
+
 def database_connect_args() -> dict[str, object]:
     """asyncpg connect_args shared by the app engine and Alembic.
 

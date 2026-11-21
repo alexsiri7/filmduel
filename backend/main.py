@@ -19,6 +19,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from backend.config import (
+    api_docs_enabled,
     detected_proxy_platform,
     get_settings,
     is_cleartext_public_redis_uri,
@@ -54,7 +55,7 @@ settings = get_settings()
 if settings.SENTRY_DSN:
     sentry_sdk.init(dsn=settings.SENTRY_DSN, **SENTRY_OPTIONS)
 
-_is_dev = settings.BASE_URL.startswith("http://localhost")
+_docs_enabled = api_docs_enabled(settings.BASE_URL)
 
 _scheduler = build_scheduler()
 
@@ -100,9 +101,9 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="FilmDuel",
     version="0.1.0",
-    docs_url="/docs" if _is_dev else None,
-    redoc_url="/redoc" if _is_dev else None,
-    openapi_url="/openapi.json" if _is_dev else None,
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
     lifespan=lifespan,
 )
 

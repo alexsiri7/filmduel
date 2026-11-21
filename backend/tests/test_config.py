@@ -16,6 +16,7 @@ from pydantic import ValidationError
 import backend.config
 from backend.config import (
     Settings,
+    api_docs_enabled,
     database_connect_args,
     is_cleartext_public_redis_uri,
 )
@@ -553,6 +554,28 @@ class TestDatabaseConnectArgs:
             hashlib.sha256(der).hexdigest()
             == "807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa"
         )
+
+
+class TestApiDocsEnabled:
+    def _only_platform(self, monkeypatch, var: str | None):
+        for other in _PROXY_PLATFORM_ENV_VARS_PROD:
+            monkeypatch.delenv(other, raising=False)
+        if var is not None:
+            monkeypatch.setenv(var, "set")
+
+    def test_enabled_on_localhost_off_platform(self, monkeypatch):
+        self._only_platform(monkeypatch, None)
+        assert api_docs_enabled("http://localhost:8000") is True
+
+    def test_disabled_for_public_base_url(self, monkeypatch):
+        self._only_platform(monkeypatch, None)
+        assert api_docs_enabled("https://filmduel.up.railway.app") is False
+
+    @pytest.mark.parametrize("var", _PROXY_PLATFORM_ENV_VARS_PROD)
+    def test_disabled_on_platform_with_default_base_url(self, monkeypatch, var):
+        """A hosted deploy that leaves BASE_URL at its localhost default must not publish docs (#986)."""
+        self._only_platform(monkeypatch, var)
+        assert api_docs_enabled(Settings.model_fields["BASE_URL"].default) is False
 
 
 class TestRateLimitStorageUriValidation:
