@@ -11,8 +11,11 @@ RUN npm run build && test -f dist/index.html
 
 # Stage 2: Python backend + built frontend
 # Python major.minor must match python-version in .github/workflows/ci.yml and --python-version in backend/requirements*.txt (guarded by backend/tests/test_runtime_versions.py).
-FROM python:3.14-slim@sha256:caaf356f40667c496d405780745b9ac25771c189a51dfcc42430d531ea09f8a2
+FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
 WORKDIR /app
+
+# Debian security fixes land before the upstream image is rebuilt with them; CI's image scan fails on them.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt

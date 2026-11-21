@@ -1,0 +1,19 @@
+# Advisories the image scan in .github/workflows/ci.yml must not fail on: each has no fix
+# reachable without crossing the Python 3.14 pin (Dockerfile, guarded by
+# backend/tests/test_runtime_versions.py). Revisit an entry when its fix reaches 3.14.
+ignore:
+  # Fixed only in a later Python minor (3.15/3.16).
+  - vulnerability: CVE-2025-15367
+    package: {name: python, type: binary}
+  - vulnerability: CVE-2026-124249
+    package: {name: python, type: binary}
+  - vulnerability: CVE-2026-115559
+    package: {name: python, type: binary}
+  - vulnerability: CVE-2026-115791
+    package: {name: python, type: binary}
+  - vulnerability: CVE-2026-116566
+    package: {name: python, type: binary}
+  # Affects only 3.14.10 under OpenSSL FIPS mode; its fix ships in the unreleased 3.14.11,
+  # so the rule lapses once the base image moves past 3.14.10.
+  - vulnerability: CVE-2026-119170
+    package: {name: python, version: 3.14.10, type: binary}

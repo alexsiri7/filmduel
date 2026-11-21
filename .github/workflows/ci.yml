@@ -103,9 +103,12 @@ jobs:
         with:
           image: filmduel:ci
           # Fail on fixable medium-or-worse findings, matching npm audit's moderate cutoff;
-          # an advisory with no fix yet has no bump to resolve it.
+          # an advisory with no fix yet has no bump to resolve it, and .grype.yaml lists
+          # those whose only fix needs a Python minor past the 3.14 pin.
+          fail-build: true
           severity-cutoff: medium
           only-fixed: true
+          config: .grype.yaml
           output-format: table
 
   unsafe-change-tests:
