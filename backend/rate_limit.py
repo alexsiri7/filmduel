@@ -21,7 +21,7 @@ from backend.utils.cookies import COOKIE_NAME, cookie_name
 logger = logging.getLogger(__name__)
 
 
-UNKNOWN_CLIENT = "unknown"
+_UNKNOWN_CLIENT = "unknown"
 HEALTH_PATH = "/health"
 
 
@@ -57,7 +57,7 @@ def _client_ip(request: Request) -> str:
             "Missing or invalid X-Real-IP on Railway; rate limiting this request "
             "in the shared unknown-client bucket"
         )
-    return UNKNOWN_CLIENT
+    return _UNKNOWN_CLIENT
 
 
 def _rate_limit_key(request: Request) -> str:

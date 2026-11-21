@@ -67,7 +67,8 @@ uvicorn backend.main:app \
   --proxy-headers \
   --forwarded-allow-ips="$FORWARDED_ALLOW_IPS" \
   --limit-concurrency 100 \
-  --timeout-keep-alive 5 &
+  --timeout-keep-alive 5 \
+  --reset-contextvars &
 UVICORN_PID=$!
 
 trap 'kill "$UVICORN_PID" 2>/dev/null; wait "$UVICORN_PID" 2>/dev/null || true' TERM INT

@@ -14,6 +14,7 @@ import httpx  # noqa: E402
 import pytest  # noqa: E402
 import uvicorn  # noqa: E402
 
+from backend.config import get_settings  # noqa: E402
 from backend.main import app  # noqa: E402
 
 
@@ -26,16 +27,25 @@ class _Capture(logging.Handler):
         self.messages.append(record.getMessage())
 
 
-async def _access_log_line(http: str, headers: dict[str, str]) -> str:
+async def _access_log_lines(
+    http: str, requests: list[tuple[str, dict[str, str]]], **config: object
+) -> list[str]:
     # The real app behind real uvicorn, configured as entrypoint.sh runs it on Railway,
-    # so the middleware's outermost position is exercised.
+    # so the middleware's outermost position is exercised. The requests run concurrently.
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     host, port = sock.getsockname()
-    config = uvicorn.Config(
-        app, http=http, lifespan="off", proxy_headers=True, forwarded_allow_ips="*"
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            http=http,
+            lifespan="off",
+            proxy_headers=True,
+            forwarded_allow_ips="*",
+            reset_contextvars=True,
+            **config,
+        )
     )
-    server = uvicorn.Server(config)
     serving = asyncio.create_task(server.serve(sockets=[sock]))
     capture = _Capture()
 
@@ -49,40 +59,73 @@ async def _access_log_line(http: str, headers: dict[str, str]) -> str:
     try:
         await asyncio.wait_for(_wait_started(), timeout=5)
         logging.getLogger("uvicorn.access").addHandler(capture)
-        async with httpx.AsyncClient() as client:
-            response = await client.get(f"http://{host}:{port}/health", headers=headers)
-        assert response.status_code == 200
+        async with httpx.AsyncClient(base_url=f"http://{host}:{port}") as client:
+            await asyncio.gather(
+                *(client.get(path, headers=headers) for path, headers in requests)
+            )
     finally:
         logging.getLogger("uvicorn.access").removeHandler(capture)
         server.should_exit = True
         await serving
         sock.close()
-    assert len(capture.messages) == 1
-    return capture.messages[0]
+    assert len(capture.messages) == len(requests)
+    return capture.messages
+
+
+async def _health_log_line(http: str, headers: dict[str, str], **config: object) -> str:
+    [line] = await _access_log_lines(http, [("/health", headers)], **config)
+    return line
+
+
+@pytest.fixture
+def on_railway(monkeypatch):
+    # Settings built with RAILWAY_ENVIRONMENT set fail closed on the test BASE_URL and
+    # CORS_ORIGINS; build them first, as the deployed app does at import time.
+    get_settings()
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("http", ["h11", "httptools"])
-async def test_railway_logs_edge_real_ip(http, monkeypatch):
-    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
-    line = await _access_log_line(
+async def test_railway_logs_edge_real_ip(http, on_railway):
+    line = await _health_log_line(
         http, {"x-forwarded-for": "6.6.6.6", "x-real-ip": "203.0.113.9"}
     )
-    assert line.startswith('203.0.113.9 - "GET /health')
-    assert "6.6.6.6" not in line
+    assert line == '203.0.113.9 - "GET /health HTTP/1.1" 200'
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("http", ["h11", "httptools"])
-async def test_railway_without_real_ip_logs_unknown(http, monkeypatch):
-    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
-    line = await _access_log_line(http, {"x-forwarded-for": "6.6.6.6"})
-    assert line.startswith('unknown - "GET /health')
+async def test_railway_without_real_ip_logs_unknown(http, on_railway):
+    line = await _health_log_line(http, {"x-forwarded-for": "6.6.6.6"})
+    assert line == 'unknown - "GET /health HTTP/1.1" 200'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("http", ["h11", "httptools"])
+async def test_railway_response_bypassing_app_logs_unknown(http, on_railway):
+    # A single connection already reaches the limit, so uvicorn answers 503 itself.
+    line = await _health_log_line(
+        http, {"x-forwarded-for": "6.6.6.6", "x-real-ip": "203.0.113.9"}, limit_concurrency=1
+    )
+    assert line == 'unknown - "GET /health HTTP/1.1" 503'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("http", ["h11", "httptools"])
+async def test_railway_concurrent_requests_each_log_their_own_real_ip(http, on_railway):
+    clients = {f"/health/{n}": f"203.0.113.{n}" for n in range(1, 21)}
+    lines = await _access_log_lines(
+        http, [(path, {"x-real-ip": ip}) for path, ip in clients.items()]
+    )
+    assert sorted(line.split('"')[:2] for line in lines) == sorted(
+        [f"{ip} - ", f"GET {path} HTTP/1.1"] for path, ip in clients.items()
+    )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("http", ["h11", "httptools"])
 async def test_off_railway_keeps_uvicorn_client(http, monkeypatch):
     monkeypatch.delenv("RAILWAY_ENVIRONMENT", raising=False)
-    line = await _access_log_line(http, {"x-forwarded-for": "6.6.6.6"})
+    line = await _health_log_line(http, {"x-forwarded-for": "6.6.6.6"})
     assert line.startswith("6.6.6.6:")

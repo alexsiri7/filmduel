@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from contextvars import ContextVar
 
@@ -51,22 +52,24 @@ class _AccessLogQueryFilter(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(_AccessLogQueryFilter())
 
 
-# Set per request by AccessLogClientMiddleware on Railway; None leaves uvicorn's value.
+# X-Real-IP as Railway's edge vouches for it, set per request by
+# AccessLogClientMiddleware; None when missing or invalid.
 access_log_client: ContextVar[str | None] = ContextVar("access_log_client", default=None)
 
 
 class _AccessLogClientFilter(logging.Filter):
-    """Replace the client address in uvicorn access log lines with ``access_log_client``.
+    """On Railway, replace the client address in uvicorn access log lines.
 
-    On Railway uvicorn's client is the leftmost, caller-controlled
-    X-Forwarded-For entry; the edge-vouched address replaces it (#990).
+    There uvicorn's client is the leftmost, caller-controlled X-Forwarded-For
+    entry; ``access_log_client`` or ``unknown`` replaces it (#990). ``unknown``
+    also covers responses uvicorn sends without running the app, such as the
+    503 for ``--limit-concurrency``.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        client = access_log_client.get()
         args = record.args
-        if client is not None and isinstance(args, tuple) and len(args) == 5:
-            record.args = (client, *args[1:])
+        if os.environ.get("RAILWAY_ENVIRONMENT") and isinstance(args, tuple) and len(args) == 5:
+            record.args = (access_log_client.get() or "unknown", *args[1:])
         return True
 
 
