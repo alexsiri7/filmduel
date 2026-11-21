@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from contextvars import ContextVar
 
 from sentry_sdk.consts import SPANDATA
 
@@ -48,6 +49,28 @@ class _AccessLogQueryFilter(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(_AccessLogQueryFilter())
+
+
+# Set per request by AccessLogClientMiddleware on Railway; None leaves uvicorn's value.
+access_log_client: ContextVar[str | None] = ContextVar("access_log_client", default=None)
+
+
+class _AccessLogClientFilter(logging.Filter):
+    """Replace the client address in uvicorn access log lines with ``access_log_client``.
+
+    On Railway uvicorn's client is the leftmost, caller-controlled
+    X-Forwarded-For entry; the edge-vouched address replaces it (#990).
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        client = access_log_client.get()
+        args = record.args
+        if client is not None and isinstance(args, tuple) and len(args) == 5:
+            record.args = (client, *args[1:])
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_AccessLogClientFilter())
 
 
 class _RedactingFormatter(logging.Formatter):

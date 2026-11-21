@@ -24,6 +24,7 @@ from backend.config import (
     get_settings,
     is_cleartext_public_redis_uri,
 )
+from backend.middleware.access_log_client import AccessLogClientMiddleware
 from backend.middleware.body_limit import BodyLimitMiddleware
 from backend.observability import LOGGING_CONFIG, SENTRY_OPTIONS
 from backend.rate_limit import HEALTH_PATH, limiter
@@ -285,6 +286,11 @@ async def add_security_headers(request: Request, call_next):
     if request.url.path.startswith(_NO_STORE_PREFIXES):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+# Must stay the last middleware added, so it is outermost: a ContextVar set
+# inside a BaseHTTPMiddleware is not visible where uvicorn writes the access log.
+app.add_middleware(AccessLogClientMiddleware)
 
 
 # Register API routers
