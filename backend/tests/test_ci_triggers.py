@@ -143,18 +143,20 @@ def test_ci_scans_the_built_container_image():
         )
 
 
-
 def test_image_scan_ignores_are_package_scoped():
-    scan = next(
-        step
-        for step in _load(WORKFLOWS / "ci.yml")["jobs"]["security-scan"]["steps"]
-        if step.get("uses", "").startswith("anchore/scan-action@")
-    )
-    policy = _load(WORKFLOWS.parents[1] / scan["with"]["config"])
-    for rule in policy.get("ignore", []):
-        assert rule.get("vulnerability") and (rule.get("package") or {}).get("name"), (
-            f"{rule!r} must name one advisory and the package it is ignored in (#989)"
+    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["security-scan"]["steps"]
+    scans = [step for step in steps if step.get("uses", "").startswith("anchore/scan-action@")]
+    assert scans, "security-scan must scan the built image (#989)"
+    for scan in scans:
+        policy = _load(WORKFLOWS.parents[1] / scan["with"]["config"])
+        assert not policy.get("exclude"), (
+            "image scan must not exclude paths from the vulnerability scan (#989)"
         )
+        for rule in policy.get("ignore", []):
+            assert rule.get("vulnerability") and (rule.get("package") or {}).get("name"), (
+                f"{rule!r} must name one advisory and the package it is ignored in (#989)"
+            )
+
 
 def test_ci_completion_consumers_deploy_only_pushes():
     ci_name = _load(WORKFLOWS / "ci.yml")["name"]
