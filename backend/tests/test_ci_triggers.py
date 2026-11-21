@@ -1,7 +1,8 @@
 """Guard the CI trigger contract behind issue #739.
 
 The daily build-drift check re-runs main CI with `gh workflow run ci.yml --ref main`,
-so CI must accept manual dispatch, and a dispatched or re-run CI must never deploy:
+so CI must accept manual dispatch; CI also runs on a weekly schedule to re-audit
+dependencies (#987). A dispatched, scheduled or re-run CI must never deploy:
 every workflow reacting to CI completion may only deploy pushes.
 """
 
@@ -85,6 +86,15 @@ def _needs(job: dict) -> list[str]:
 
 def test_ci_accepts_manual_dispatch():
     assert "workflow_dispatch" in _triggers(_load(WORKFLOWS / "ci.yml"))
+
+
+def test_ci_audits_dependencies_on_a_schedule():
+    ci = _load(WORKFLOWS / "ci.yml")
+    assert _triggers(ci).get("schedule"), "CI must re-run the dependency audit between merges (#987)"
+    security_scan = ci["jobs"]["security-scan"]
+    assert "if" not in security_scan
+    for step in security_scan["steps"]:
+        assert "if" not in step, f"security-scan step {step.get('name', step)!r} could skip a scheduled run"
 
 
 def test_ci_completion_consumers_deploy_only_pushes():
