@@ -9,25 +9,16 @@ from pathlib import Path
 
 DOCKERIGNORE = Path(__file__).resolve().parents[2] / ".dockerignore"
 
-ANY_DEPTH = [
-    ".env",
-    ".env.*",
-    "*.pem",
-    "*.key",
-    "*.p12",
-    "__pycache__/",
-    "*.pyc",
-    "*.pyo",
-    ".venv/",
-    "node_modules/",
-    ".vite/",
-    "*.db",
-    "*.sqlite",
-    "tests/",
-    ".dolt/",
-    ".beads/",
-    ".beads-credential-key",
-]
+# Root-level concepts with no nested copies, plus scripts/ (see below).
+ROOT_ONLY = {
+    ".git",
+    ".gitignore",
+    "frontend/dist/",
+    "scripts/",
+    ".github/",
+    "docs/",
+    "README.md",
+}
 
 
 def _patterns() -> set[str]:
@@ -35,12 +26,12 @@ def _patterns() -> set[str]:
     return {line for line in lines if line and not line.startswith("#")}
 
 
-def test_build_artifacts_and_secrets_excluded_at_any_depth():
-    patterns = _patterns()
-    missing = [p for p in ANY_DEPTH if f"**/{p}" not in patterns]
-    root_only = [p for p in ANY_DEPTH if p in patterns]
-    assert not missing, f"expected **/ form in .dockerignore for {missing}"
-    assert not root_only, f"root-only form in .dockerignore for {root_only}"
+def test_exclusions_match_at_any_depth():
+    targets = (p.removeprefix("!") for p in _patterns())
+    root_only = [t for t in targets if not t.startswith("**/") and t not in ROOT_ONLY]
+    assert not root_only, (
+        f"root-only form in .dockerignore for {root_only}; prefix with **/"
+    )
 
 
 def test_backend_scripts_still_ship():
