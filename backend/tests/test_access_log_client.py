@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import socket
+from pathlib import Path
 
 # Must set SECRET_KEY before importing backend.main — pydantic Settings validates it at import time.
 os.environ.setdefault("SECRET_KEY", "test-secret-key-for-unit-tests!!")
@@ -16,6 +18,12 @@ import uvicorn  # noqa: E402
 
 from backend.config import get_settings  # noqa: E402
 from backend.main import app  # noqa: E402
+
+_ENTRYPOINT_UVICORN = re.search(
+    r"^uvicorn backend\.main:app .*?&$",
+    (Path(__file__).parents[2] / "entrypoint.sh").read_text(),
+    re.MULTILINE | re.DOTALL,
+).group()
 
 
 class _Capture(logging.Handler):
@@ -40,9 +48,9 @@ async def _access_log_lines(
             app,
             http=http,
             lifespan="off",
-            proxy_headers=True,
+            proxy_headers="--proxy-headers" in _ENTRYPOINT_UVICORN,
             forwarded_allow_ips="*",
-            reset_contextvars=True,
+            reset_contextvars="--reset-contextvars" in _ENTRYPOINT_UVICORN,
             **config,
         )
     )
@@ -75,6 +83,12 @@ async def _access_log_lines(
 async def _health_log_line(http: str, headers: dict[str, str], **config: object) -> str:
     [line] = await _access_log_lines(http, [("/health", headers)], **config)
     return line
+
+
+def test_entrypoint_gives_each_request_a_fresh_context():
+    # Without it, a response uvicorn writes without calling the app (the --limit-concurrency
+    # 503) can inherit the previous pipelined request's client in its access log line.
+    assert "--reset-contextvars" in _ENTRYPOINT_UVICORN
 
 
 @pytest.fixture
