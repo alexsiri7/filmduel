@@ -6,6 +6,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Re-audit main's dependencies weekly: a vulnerability disclosed after the last
+  # merge would otherwise go unreported until the next push.
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
