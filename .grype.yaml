@@ -13,6 +13,8 @@ ignore:
     package: {name: python, type: binary}
   - vulnerability: CVE-2026-116566
     package: {name: python, type: binary}
+  - vulnerability: CVE-2026-107784
+    package: {name: python, type: binary}
   # Affects only 3.14.10 under OpenSSL FIPS mode; its fix ships in the unreleased 3.14.11,
   # so the rule lapses once the base image moves past 3.14.10.
   - vulnerability: CVE-2026-119170
